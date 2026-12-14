@@ -52,7 +52,7 @@ function busy(value){
  $('refresh').disabled=value
 }
 function cacheNote(){
- return 'Saved forecast from '+when(data.saved)+'. '+(fetching?'Checking for updates…':'Live refresh unavailable. Check weather.gov for updates and alerts.')
+ return 'Saved forecast from '+when(data.saved)+'. '+(fetching?'Checking for updates…':'Live refresh unavailable. This saved forecast may be out of date.')
 }
 async function load(geo=data?.geo||home,manual=false){
  let token=++generation;busy(true);lastAttempt=Date.now()
@@ -79,17 +79,17 @@ async function load(geo=data?.geo||home,manual=false){
   let near=p?.relativeLocation?.properties
   let tz=p?.timeZone||(same(geo,home)?'America/Detroit':null)
   if(!tz)throw Error('Unknown time zone')
-  let {apparentTemperature,skyCover,windGust}=g?.properties||{}
+  let {apparentTemperature,skyCover,windGust,quantitativePrecipitation,snowfallAmount,iceAccumulation,weather}=g?.properties||{}
   let useOld=!change&&data?.hours?.some(x=>stamp(x.endTime)>Date.now())&&!h
   data={geo,city:same(geo,home)?'Grand Rapids':near?.city||map?.location?.areaDescription||'My location',state:same(geo,home)?'MI':near?.state,timeZone:tz,astronomicalData:p?.astronomicalData,map,fallback:fallback?.properties?.periods,
-    hours:h?.properties.periods||(useOld?data.hours:[]),issued:h?.properties.updateTime||(useOld?data.issued:null),cachedHours:!!useOld,grid:{apparentTemperature,skyCover,windGust},alerts:a?.features?.map(f=>f.properties)??null,saved:Date.now()}
+    hours:h?.properties.periods||(useOld?data.hours:[]),issued:h?.properties.updateTime||(useOld?data.issued:null),cachedHours:!!useOld,grid:{apparentTemperature,skyCover,windGust,quantitativePrecipitation,snowfallAmount,iceAccumulation,weather},alerts:a?.features?.map(f=>f.properties)??null,saved:Date.now()}
   if(change){selected=null;$('scroll').scrollLeft=0}
   stale=false;save('data',data);busy(false)
   render()
   let warnings=[]
   if(!map)warnings.push('The point forecast page is unavailable. Showing the NWS grid forecast.')
   if(!h||!hours.length)warnings.push(useOld?'Showing saved hourly data from '+when(data.issued)+'.':'Hourly forecast unavailable.')
-  if(!a)warnings.push('Live alerts unavailable. Check weather.gov.')
+  if(!a)warnings.push('Live alerts unavailable. Try refreshing.')
   if(map&&Date.now()-stamp(map.creationDate)>86400000)warnings.push('This NWS point forecast is over a day old.')
   status(warnings.join(' '))
   if(manual&&!warnings.length){
@@ -110,15 +110,15 @@ async function load(geo=data?.geo||home,manual=false){
 }
 function forecast(){
  let m=data.map
- if(!m)return (data.fallback||[]).map(p=>({name:p.name,t:p.startTime,day:p.isDaytime,temp:p.temperature,short:p.shortForecast,desc:p.detailedForecast,pop:num(p.probabilityOfPrecipitation?.value)}))
- return m.time.startValidTime.map((t,i)=>({name:m.time.startPeriodName[i],t,day:/high/i.test(m.time.tempLabel[i]),temp:num(m.data.temperature[i]),short:m.data.weather[i],desc:m.data.text[i],pop:num(m.data.pop?.[i])}))
+ if(!m)return (data.fallback||[]).map(p=>({name:p.name,t:p.startTime,end:p.endTime,day:p.isDaytime,temp:p.temperature,short:p.shortForecast,desc:p.detailedForecast,pop:num(p.probabilityOfPrecipitation?.value)}))
+ return m.time.startValidTime.map((t,i)=>({name:m.time.startPeriodName[i],t,day:/high/i.test(m.time.tempLabel[i]),temp:num(m.data.temperature[i]),short:m.data.weather[i],desc:m.data.text[i],end:m.time.startValidTime[i+1],pop:num(m.data.pop?.[i])}))
 }
 function alertList(){
- return (data.alerts||[]).filter(a=>!a.expires||stamp(a.expires)>Date.now())
+ return (data.alerts||[]).filter(a=>a.messageType!=='Cancel'&&(!a.expires||stamp(a.expires)>Date.now())&&(!a.ends||stamp(a.ends)>Date.now()))
 }
 function hazardNames(){
  let labels=alertList().map(a=>a.event)
- if(Date.now()-data.saved<86400000){
+ if(Date.now()-data.saved<86400000&&!(Date.now()-stamp(data.map?.creationDate)>86400000)){
   const hazards=data.map?.data?.hazard
   if(Array.isArray(hazards))labels.push(...hazards)
  }
@@ -126,8 +126,8 @@ function hazardNames(){
 }
 function render(){
  if(!data)return
- $('city').textContent=[data.city,data.state].filter(Boolean).join(', ')
- $('source').href=url(data.geo)
+ $('city').textContent=locationLabel()
+ initializeAmounts()
  document.title=$('city').textContent+' • Gov.notugly'
  hours=data.hours.filter(p=>stamp(p.endTime)>Date.now()).slice(0,72)
  if(!hours.some(p=>p.startTime===selected))selected=null
@@ -139,7 +139,7 @@ function render(){
  Array.from($('units').children).forEach(b=>b.setAttribute('aria-pressed',b.textContent==='°'+unit))
  let message=data.issued?'Hourly forecast issued '+when(data.issued):''
  $('updated').textContent=message
- renderHero();renderDays();chart()
+ renderHero();renderDays();chart();buildAmounts()
 }
 function dateLabel(){
  let t=selected?stamp(selected):stale?data.saved:Date.now()
@@ -171,7 +171,7 @@ function renderHero(){
   let low=first.day?periods[1]:first
   if(low&&!low.day)sub.push('Low '+temp(low.temp))
  }
- $('current').innerHTML='<div class="enter"><div class="big"><h1>'+temp(value).replace('°','<span>°</span>')+'</h1>'+wx(desc,day)+'</div><div class="condition '+(desc.length>24?'long':'')+'">'+esc(desc)+'</div><div class="sub">'+sub.join('<em></em>')+'</div></div>'
+ $('current').innerHTML='<div class="enter"><div class="big"><h1>'+temp(value).replace('°','<span>°</span>')+'</h1>'+wx(desc,day)+'</div><div class="condition '+(desc.length>24?'long':'')+'">'+esc(desc)+'</div><div class="sub">'+sub.join('<em></em>')+'</div><button class="readMore" data-read="">Forecast details'+icon('right',15)+'</button></div>'
  let start=Math.max(0,hours.indexOf(h)),values=Array.from({length:12},(_,i)=>num(hours[start+2*i]?.probabilityOfPrecipitation?.value))
  const tile=(key,title,reading,color,gauge,caption)=>'<div class="metric" style="--t:'+color+'" title="'+esc(caption||title)+'"><div><div class="stathead">'+icon(key)+title+'</div><div class="reading enter">'+reading+'</div></div><div class="graphic">'+mini(key,gauge,values)+'</div></div>'
  $('stats').innerHTML=tile('rain','Precipitation',pct(precip),'#82c9ff',precip,'Chance this hour. Bars show every two hours over the next 24 hours.')+
@@ -203,7 +203,7 @@ function renderDays(){
  }
  let temps=periods.map(p=>p.temp).filter(t=>t!=null),lo=Math.min(...temps),hi=Math.max(...temps)
  const pos=t=>(t-lo)/Math.max(1,hi-lo)*98
- const prose=p=>p?'<div class="nightday">'+wx(p.short,p.day)+'<div><strong>'+esc(p.name)+' · '+temp(p.temp)+'</strong><p>'+esc(p.desc)+'</p></div></div>':''
+ const prose=p=>p?'<section class="periodBrief"><h3>'+esc(p.name)+'</h3>'+forecastBrief(p,periods)+'</section>':''
  let opened=[...$('days').children].map(d=>d.open)
  $('days').innerHTML=groups.map(({day,night},i)=>{
   let p=day||night,l=night?.temp??day?.temp,h=day?.temp??night?.temp
@@ -211,7 +211,7 @@ function renderDays(){
   return '<details '+(opened[i]?'open':'')+'><summary><span>'+esc(name)+'</span>'+wx(p.short,p.day)+'<span class="pop">'+(p.pop!=null?icon('drop',16)+pct(p.pop):'')+'</span><span class="range"><span>'+(night?temp(l):'')+'</span><div><b style="left:'+pos(Math.min(l,h))+'%;width:'+Math.abs(pos(h)-pos(l))+'%"></b></div><span>'+(day?temp(h):'')+'</span></span>'+icon('down',16)+'</summary>'+prose(day)+prose(night)+'</details>'
  }).join('')||'<p class="nightday">Daily forecast unavailable.</p>'
  let p=periods[0]
- $('summary').innerHTML='<div class="row"><h2>'+icon('cloud')+esc(p?.name||'Forecast')+'</h2></div><p>'+esc(p?.desc||'Daily forecast unavailable.')+'</p><small>'+(data.map?'Forecast.weather.gov':'NWS grid forecast')+(data.map?.creationDate?' · '+when(data.map.creationDate):'')+'</small>'
+ $('summary').innerHTML='<div class="row"><h2>'+icon('cloud')+esc(p?.name||'Forecast')+'</h2></div>'+(p?'<div class="digest">'+forecastBrief(p,periods)+'</div>':'<p>Daily forecast unavailable.</p>')+'<small>'+(data.map?'Forecast.weather.gov':'NWS grid forecast')+(data.map?.creationDate?' · '+when(data.map.creationDate):'')+'</small>'
  let o=data.map?.currentobservation
  let lines=[]
  const add=(label,v)=>lines.push('<div class="split"><span>'+label+'</span><strong>'+esc(v)+'</strong></div>')

@@ -13,7 +13,7 @@
 <link rel="manifest" href="/weather/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/weather/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/weather/icon-192.png">
-<link rel="stylesheet" href="/weather/style.css">
+<link rel="stylesheet" href="/weather/style.css?v=2">
 </head>
 <body>
 <div class="panorama" aria-hidden="true"><div class="painting"></div><canvas></canvas></div>
@@ -38,14 +38,16 @@
 <div id="scroll"><div id="hours"></div></div>
 <div id="detail" hidden></div>
 </section>
+<section class="panel" id="amounts" aria-label="Precipitation totals"></section>
 <div class="lower">
 <section class="panel"><div class="row"><h2><i data-i="calendar"></i>7-day forecast</h2></div><div id="days"></div></section>
 <div class="side">
 <section class="panel" id="summary"></section>
 <section class="panel" id="extra"></section></div>
 </div>
-<footer><a id="source" href="https://forecast.weather.gov/MapClick.php?lat=42.9634&lon=-85.6681" target="_blank" rel="noopener">National Weather Service</a><span id="updated"></span><button id="motion">Pause animations</button></footer>
+<footer><button data-read="">National Weather Service forecast</button><span id="updated"></span><button id="motion">Pause animations</button></footer>
 </main>
-<dialog id="modal"><div class="row"><h2 id="title"></h2><button aria-label="Close dialog" id="close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
-<script src="/weather/art.js"></script><script src="/weather/app.js"></script>
-<script src="/weather/interact.js"></script></body></html>
+<dialog id="modal" aria-labelledby="title"><div class="row"><h2 id="title"></h2><button aria-label="Close dialog" id="close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
+<script src="/weather/art.js"></script><script src="/weather/app.js?v=2"></script>
+<script src="/weather/totals.js"></script><script src="/weather/brief.js"></script>
+<script src="/weather/interact.js?v=2"></script></body></html>

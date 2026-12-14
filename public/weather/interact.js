@@ -78,18 +78,21 @@ $('modal').onclick=e=>{if(e.target===$('modal')){
  const r=e.target.getBoundingClientRect()
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close()
 }}
-$('bell').onclick=$('advisory').onclick=()=>{
- if(!data)return
- const alerts=alertList()
- let body=alerts.map(a=>'<strong>'+esc(a.headline||a.event)+'</strong><p>'+esc(a.description)+'</p><p>'+esc(a.instruction)+'</p>').join('')
- let extra=hazardNames().filter(n=>!alerts.some(a=>a.event===n))
- if(extra.length)body+='<p><strong>'+extra.map(esc).join(' · ')+'</strong></p><p>The point forecast lists this alert. Check the current NWS notice for timing and instructions.</p>'
- if(!body)body='<p>'+(data.alerts&&!stale?'No active NWS alerts for this location.':'Live alerts unavailable. Check the National Weather Service for active warnings.')+'</p>'
- modal('Weather alerts',(stale?'<p>Saved '+when(data.saved)+'. Check the NWS for current alerts.</p>':'')+body+'<a rel="noopener" target="_blank" href="'+url(data.geo)+'">View on weather.gov</a>')
-}
+$('bell').onclick=$('advisory').onclick=openAlerts
 $('place').onclick=()=>{
- modal('Forecast location','<button id="locate">'+icon('gps')+'Use my location</button><button id="home">'+icon('pin')+'Grand Rapids, MI</button><form id="zip"><input aria-label="US ZIP code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required placeholder="US ZIP code"><button>Go</button></form><small id="hint" role="status">Location is used to request a US forecast from the National Weather Service. ZIP code lookups use Zippopotam.us. Your last forecast is saved on this device.</small><button id="manual" style="margin:18px 0 0">'+icon('refresh',18)+'Refresh forecast</button>')
+ const saved=get('home')
+ modal('Forecast location',(saved?'<button id="myHome">'+icon('pin')+'Saved home</button><button id="forgetHome">Forget saved home</button>':'')+'<button id="locate">'+icon('gps')+'Use my location</button><button id="setHome">'+icon('pin')+'Set home here</button><button id="home">'+icon('pin')+'Grand Rapids, MI</button><form id="zip"><input aria-label="US ZIP code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required placeholder="US ZIP code"><button>Go</button></form><small id="hint" role="status">Set home here uses your current GPS position. Home is saved in this browser only. Coordinates go to the NWS for forecasts and alerts. ZIP code lookups use Zippopotam.us. Your last forecast is saved on this device.</small><button id="manual" style="margin:18px 0 0">'+icon('refresh',18)+'Refresh forecast</button>')
  const hint=$('hint')
+ if(saved){
+  $('myHome').onclick=()=>use(saved)
+  $('forgetHome').onclick=()=>{
+   save('home',null)
+   if(same(data?.geo,saved)){
+    save('data',null)
+    use(home)
+   }else $('place').click()
+  }
+ }
  function use(geo){
   if(!hint.isConnected||!$('modal').open)return
   $('modal').close()
@@ -97,11 +100,22 @@ $('place').onclick=()=>{
  }
  $('home').onclick=()=>use(home)
  $('manual').onclick=()=>{$('modal').close();load(undefined,true)}
- $('locate').onclick=()=>{
+ $('locate').onclick=()=>locate(false)
+ $('setHome').onclick=()=>locate(true)
+ function locate(remember){
   hint.textContent='Finding your location…'
   const failed=()=>hint.textContent='Location unavailable. Allow location access in your browser or enter a US ZIP code.'
   if(!navigator.geolocation)return failed()
-  navigator.geolocation.getCurrentPosition(p=>use([p.coords.latitude,p.coords.longitude]),failed,{timeout:12000,maximumAge:120000})
+  navigator.geolocation.getCurrentPosition(p=>{
+   if(!hint.isConnected||!$('modal').open)return
+   const geo=[p.coords.latitude,p.coords.longitude].map(v=>+v.toFixed(4))
+   if(remember){
+    if(p.coords.accuracy>1000){hint.textContent='The location is too broad to save as home. Enable precise location and try again.';return}
+    save('home',geo)
+    if(!same(get('home'),geo)){hint.textContent='Home could not be saved. Check browser storage access.';return}
+   }
+   use(geo)
+  },failed,{timeout:15000,maximumAge:remember?0:120000,enableHighAccuracy:remember})
  }
  $('zip').onsubmit=async e=>{
   e.preventDefault()
